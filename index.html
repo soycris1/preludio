@@ -151,7 +151,7 @@ textarea{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px
       <div class="keys"><kbd>Z S X D C V…</kbd><span>Octava grave (Do3 a Si3)</span><kbd>Q 2 W 3 E R…</kbd><span>Octava aguda (Do4 a Mi5)</span><kbd>← →</kbd><span>Bajar o subir de octava</span><kbd>Espacio</kbd><span>Reproducir o pausar una canción</span></div>
       <p class="note">También puedes tocar el piano de abajo con el mouse o con el dedo.</p></div>
     <div class="panel"><h3>Sonido y ritmo</h3><p>Ajusta a tu equipo.</p>
-      <div class="setrow"><span>Latencia <small id="latSmall">Sonarán 10 clics: toca una tecla con cada uno</small></span><button class="btn" id="calBtn">Calibrar · <b id="latVal">0 ms</b></button></div>
+      <div class="setrow"><span>Ritmo y latencia <small id="latSmall">Compensación actual: 0 ms</small></span><button class="btn" id="calBtn">Calibrar</button></div>
       <div class="setrow" style="display:block"><span>Volumen</span><input type="range" id="vol" min="0" max="100" step="1" aria-label="Volumen"></div>
       <div class="setrow"><span>Nombres de notas</span><div class="seg" id="namesSeg"><button data-v="lat">Do Re Mi</button><button data-v="ame">C D E</button></div></div>
       <div class="setrow"><span>Meta diaria</span><div class="seg" id="goalSeg"><button data-v="5">5</button><button data-v="10">10</button><button data-v="15">15</button><button data-v="20">20</button><button data-v="30">30 min</button></div></div></div>
@@ -229,6 +229,10 @@ textarea{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px
 .obdots{display:flex;gap:6px;margin-bottom:16px}.obdots i{width:24px;height:5px;border-radius:3px;background:var(--sf2)}.obdots i.on{background:var(--red)}
 .trk{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,190px);gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}.trk b{display:block;font-size:15px}.trk small{color:var(--mut);font-size:13px}
 .trk select,.field input{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:16px;background:#fff}.field{display:block;margin:6px 0 14px}
+.calcv{width:100%;height:160px;display:block;background:var(--sf);border-radius:16px;touch-action:none;cursor:pointer}
+.calscale{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;margin:14px 0 4px;font-size:13px;color:var(--mut);font-weight:600}
+#calDots{position:relative;height:28px;background:var(--sf);border-radius:14px}#calDots i{position:absolute;top:7px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:var(--blu);animation:pop .3s var(--ez) both}#calDots i.w{background:var(--gry)}#calDots i.mid{left:50%;top:4px;width:3px;height:20px;margin-left:-1.5px;border-radius:2px;background:var(--yel);animation:none}
+.calmsg{min-height:48px;margin:10px 0 4px;font-weight:600}.calbig{font-size:40px;font-weight:800;letter-spacing:-.02em;line-height:1.1}
 .gt{position:fixed;bottom:calc(var(--dockH) + 16px);left:50%;transform:translate(-50%,20px);opacity:0;z-index:90;background:var(--ink);color:#fff;padding:12px 18px;border-radius:12px;font-weight:600;transition:opacity .3s,transform .4s var(--ez);pointer-events:none;max-width:calc(100% - 32px)}.gt.show{opacity:1;transform:translate(-50%,0)}
 </style>
 <div class="modal" id="modal" hidden><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
@@ -278,8 +282,8 @@ function audio(){if(ac)return ac;const A=window.AudioContext||window.webkitAudio
   const conv=ac.createConvolver(),len=ac.sampleRate*1.8,ir=ac.createBuffer(2,len,ac.sampleRate);
   for(let c=0;c<2;c++){const d=ir.getChannelData(c);for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*((1-i/len)**3)}
   conv.buffer=ir;const wet=ac.createGain();wet.gain.value=.16;master.connect(conv);conv.connect(wet);wet.connect(comp);return ac}
-function voice(m,vel,dur){const A=audio();if(!A)return null;if(A.state==='suspended')A.resume();
-  const t=A.currentTime,f=440*2**((m-69)/12),v=clamp(vel/127,.05,1);
+function voice(m,vel,dur,at){const A=audio();if(!A)return null;if(A.state==='suspended')A.resume();
+  const t=at!=null?Math.max(at,A.currentTime):A.currentTime,f=440*2**((m-69)/12),v=clamp(vel/127,.05,1);
   const g=A.createGain(),fl=A.createBiquadFilter();fl.type='lowpass';
   fl.frequency.setValueAtTime(Math.min(14000,f*(3+9*v)),t);fl.frequency.exponentialRampToValueAtTime(Math.max(f*1.6,260),t+1.2);
   const dt=clamp(4.2-(m-36)*.045,.9,5),pk=.26*v**1.25+.015;
@@ -288,12 +292,13 @@ function voice(m,vel,dur){const A=audio();if(!A)return null;if(A.state==='suspen
   fl.connect(g);g.connect(master);const vo={g,os};if(dur)off(vo,t+Math.max(.08,dur));return vo}
 function off(vo,at){if(!vo||!ac)return;const t=at||ac.currentTime;try{if(vo.g.gain.cancelAndHoldAtTime)vo.g.gain.cancelAndHoldAtTime(t);else vo.g.gain.cancelScheduledValues(t);vo.g.gain.setTargetAtTime(0,t,.09);vo.os.forEach(o=>o.stop(t+.6))}catch(e){}}
 function click(at,acc){const A=audio();if(!A)return;const o=A.createOscillator(),g=A.createGain();o.type='square';o.frequency.value=acc?1760:1180;g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(acc?.12:.07,at+.002);g.gain.exponentialRampToValueAtTime(.0001,at+.05);o.connect(g);g.connect(master);o.start(at);o.stop(at+.06)}
-function perfAt(ct){if(ac.getOutputTimestamp){const o=ac.getOutputTimestamp();if(o.performanceTime)return o.performanceTime+(ct-o.contextTime)*1000}return performance.now()+(ct-ac.currentTime)*1000+((ac.outputLatency||ac.baseLatency||0)*1000)}
+function outLat(){if(!ac)return 0;let l=(ac.outputLatency||0)+(ac.baseLatency||0);try{if(ac.getOutputTimestamp){const o=ac.getOutputTimestamp();if(o.performanceTime>0){const d=ac.currentTime-o.contextTime;if(d>0&&d<1)l=Math.max(l,d)}}}catch(e){}return l}
+function ctxAt(perf){const A=ac;try{if(A.getOutputTimestamp){const o=A.getOutputTimestamp();if(o.performanceTime>0)return Math.max(A.currentTime,o.contextTime+(perf-o.performanceTime)/1000)}}catch(e){}return Math.max(A.currentTime,A.currentTime+(perf-performance.now())/1000-outLat())}
 
 /* ---------- entrada: MIDI, computadora, pantalla ---------- */
 const held=new Map(),uv=new Map(),sus=new Set();let pedal=false,lastInput=0,midiSrc=false,kOct=60;
 function press(m,vel,ts,src){if(m<21||m>108||held.has(m))return;held.set(m,{vel,ts});lastInput=performance.now();if(src==='midi')midiSrc=true;
-  off(uv.get(m));uv.set(m,voice(m,vel));sus.delete(m);if(CAL)CAL.taps.push(ts);
+  off(uv.get(m));uv.set(m,voice(m,vel));sus.delete(m);if(CAL&&CAL.on)calTap(ts);
   if(PL.open)plPress(m,vel,ts);else if(CH.on)chInput();dockPaint()}
 function release(m,ts){if(!held.has(m))return;held.delete(m);if(pedal)sus.add(m);else{off(uv.get(m));uv.delete(m)}
   if(PL.open)plRelease(m,ts);else if(CH.on)chInput();dockPaint()}
@@ -314,6 +319,7 @@ const kbOff=code=>{let i=KL.findIndex(k=>k[0]===code);if(i>=0)return i-12;i=KU.f
 const letterOf=m=>{const d=m-kOct;if(d>=-12&&d<0)return KL[d+12][1];if(d>=0&&d<KU.length)return KU[d][1];return ''};
 const kbHeld=new Map();
 addEventListener('keydown',e=>{const tg=e.target;if(tg.matches&&tg.matches('input,textarea,select'))return;if(e.metaKey||e.ctrlKey||e.altKey)return;
+  if(CAL&&CAL.on&&e.code==='Space'){e.preventDefault();if(!e.repeat)calTap(e.timeStamp);return}
   if(PL.open){if(e.code==='Space'){e.preventDefault();if(!e.repeat)togglePlay();return}if(e.code==='Escape'){if(!$('#pOpts').hidden)toggleOpts(false);else closePlayer();return}}
   else if(e.code==='Escape'&&!$('#modal').hidden){closeModal();return}
   if(e.code==='ArrowLeft'){shiftOct(-12);e.preventDefault();return}if(e.code==='ArrowRight'){shiftOct(12);e.preventDefault();return}
@@ -470,11 +476,14 @@ function wrong(m,exp,bar){const S=PL.stats;S.wrong++;S.combo=0;PL.keyCol.set(m,T
 function plRelease(m,ts){PL.keyCol.delete(m);if(!PL.playing||PL.wait||PL.listen)return;const t=PL.aS+(ts-PL.aP)/1000*PL.speed;
   for(let i=Math.max(0,PL.mi-8);i<PL.req.length;i++){const n=PL.req[i];if(n.t>t)break;if(n.held&&(n.m===m||(pcMode()&&n.m%12===m%12))){n.held=false;if(n.d/PL.speed>=.5&&t<n.t+n.d*.55){PL.stats.early++;msg(`Mantén ${nm(n.m)} todo su valor`,'tip')}}}}
 function miss(n){const S=PL.stats;S.miss++;S.combo=0;S.bars[n.bar]=(S.bars[n.bar]||0)+1;P.weak.notes[n.m]=(P.weak.notes[n.m]||0)+1;msg(`Se te pasó ${nm(n.m,!pcMode())} en el compás ${n.bar}`,'err')}
-function frame(now){requestAnimationFrame(frame);if(!PL.open)return;const s=PL.song;if(!(frame.c++%45))readTheme();
+let OL=0;
+function frame(now){requestAnimationFrame(frame);if(!PL.open)return;const s=PL.song;if(!(frame.c++%45)){readTheme();OL=outLat()}
   if(PL.playing&&!PL.frozen){PL.t=PL.aS+(now-PL.aP)/1000*PL.speed;if(PL.wait&&!PL.listen){const g=PL.groups[PL.gi];if(g&&PL.t>=g.t){PL.t=g.t;PL.frozen=true;PL.fz=now;showWait(g)}}}
   if(PL.playing){
-    if(!PL.frozen)while(PL.bi<s.beats.length&&s.beats[PL.bi]<=PL.t+.12*PL.speed){const b=s.beats[PL.bi];if(PL.metro||b<0)click(ac.currentTime+Math.max(0,(b-PL.t)/PL.speed),s.barSet.has(b));PL.bi++}
-    while(PL.ap<s.notes.length&&s.notes[PL.ap].t<=PL.t){const n=s.notes[PL.ap];if(!n.played&&!isReq(n)){n.played=true;const d=n.d/PL.speed;voice(n.m,PL.listen?n.v:Math.round(n.v*.6),d);if(PL.listen)PL.auto.set(n.m,{until:now+d*1000,h:n.h});n.fl=PL.listen?now:0}PL.ap++}
+    const lead=(OL+.03)*PL.speed,perfOf=x=>PL.aP+(x-PL.aS)/PL.speed*1000;
+    if(!PL.frozen)while(PL.bi<s.beats.length&&s.beats[PL.bi]<=PL.t+.12*PL.speed+lead){const b=s.beats[PL.bi];if(PL.metro||b<0)click(ctxAt(perfOf(b)),s.barSet.has(b));PL.bi++}
+    let lim=PL.frozen?PL.t:PL.t+lead;if(PL.wait&&!PL.listen){const g=PL.groups[PL.gi];if(g)lim=Math.min(lim,g.t)}
+    while(PL.ap<s.notes.length&&s.notes[PL.ap].t<=lim){const n=s.notes[PL.ap];if(!n.played&&!isReq(n)){n.played=true;const d=n.d/PL.speed,st0=PL.frozen?now:Math.max(now,perfOf(n.t));voice(n.m,PL.listen?n.v:Math.round(n.v*.6),d,PL.frozen?null:ctxAt(st0));if(PL.listen)PL.auto.set(n.m,{from:st0,until:st0+d*1000,h:n.h});n.fl=PL.listen?st0:0}PL.ap++}
     if(!PL.wait&&!PL.listen){const W=.2*PL.speed;while(PL.mi<PL.req.length&&PL.req[PL.mi].t<PL.t-W){const n=PL.req[PL.mi];if(!n.hit&&!n.miss){n.miss=true;miss(n)}PL.mi++}}
     if(PL.loopB!=null&&PL.t>=PL.loopB){seek(PL.loopA);PL.aP=now}else if(PL.loopB==null&&PL.t>s.end+.9)finish()}
   draw(now);if(!(frame.c%6))hud()}
@@ -502,7 +511,7 @@ function draw(now){if(!KG)return;const s=PL.song,H=CHh,kbH=KG.kbH,hy=H-kbH,L=Mat
     cx.globalAlpha=1;if(rq&&!n.hit&&k.w>=20&&h>=20){cx.fillStyle='#fff';cx.font='700 12px Figtree, sans-serif';cx.fillText(pc&&letterFor(n.m)?letterFor(n.m):nm(n.m),k.x+k.w/2,y2-7)}}
   cx.fillStyle=PL.frozen?TH.yel:TH.line;cx.fillRect(0,hy-2,CW,3);
   const waitSet=new Set();if(PL.frozen){const g=PL.groups[PL.gi];if(g)g.ns.forEach(n=>{if(!n.hit)waitSet.add(n.m)})}
-  const kc=m=>{if(held.has(m))return PL.keyCol.get(m)||TH.gry;const a=PL.auto.get(m);if(a&&a.until>now)return a.h==='L'?TH.blu:a.h==='R'?TH.red:TH.gry;return null};
+  const kc=m=>{if(held.has(m))return PL.keyCol.get(m)||TH.gry;const a=PL.auto.get(m);if(a&&a.from<=now&&a.until>now)return a.h==='L'?TH.blu:a.h==='R'?TH.red:TH.gry;return null};
   const pulse=.5+.5*Math.sin(now/160);
   for(const m in pos){const k=pos[m];if(k.b)continue;const c=kc(+m);cx.fillStyle=c||'#fff';rr(k.x+1,hy+1,k.w-2,kbH-2,[0,0,7,7]);cx.fill();cx.strokeStyle='#dfe2e7';cx.stroke();
     if(waitSet.has(+m)){cx.globalAlpha=.35+.5*pulse;cx.fillStyle=TH.yel;rr(k.x+3,hy+kbH*.55,k.w-6,kbH*.4,6);cx.fill();cx.globalAlpha=1}
@@ -541,7 +550,7 @@ function finish(){PL.playing=false;PL.frozen=false;hideHint();syncCtl();const S=
 /* ---------- modal y reporte ---------- */
 let coachOK=false;
 function openModal(html,binds){$('#sheet').innerHTML=html;$('#modal').hidden=false;for(const id in binds){const el=document.getElementById(id);if(el)el.addEventListener('click',binds[id])}const f=$('#sheet button');if(f)f.focus({preventScroll:true})}
-function closeModal(){$('#modal').hidden=true;$('#sheet').innerHTML=''}
+function closeModal(){if(CAL)CAL.on=false;$('#modal').hidden=true;$('#sheet').innerHTML=''}
 $('#modal').addEventListener('click',e=>{if(e.target.id==='modal'&&P.onb)closeModal()});
 function report(r){const binds={};
   const ins=r.ins.map((x,i)=>{if(x.act)binds['ia'+i]=x.act.f;return `<li><i style="background:var(--${x.k})"></i><span>${esc(x.t)}</span>${x.act?`<button class="btn" id="ia${i}">${esc(x.act.l)}</button>`:''}</li>`}).join('');
@@ -692,14 +701,42 @@ function renderYou(){const days=[];for(let i=6;i>=0;i--){const d=new Date();d.se
   wh+=wc.map(x=>`<div class="weak"><b>${esc(x.c)}</b><div class="hb"><i style="width:${clamp(x.sc/6*100,8,100)}%;background:var(--yel)"></i></div><small>${x.m.ok?(x.m.t/x.m.ok).toFixed(1)+' s':'sin acertar'}</small></div>`).join('');
   $('#weak').innerHTML=wh||'<p class="empty">Cuando practiques, aquí aparecerán las notas, acordes y compases que más te cuestan.</p>';
   const lw=$('#lwBtn');if(lw)lw.onclick=()=>{openPlayer(songBy(P.lastWeak.song),null);loopBars(P.lastWeak.bar)};
-  $('#latVal').textContent=P.set.lat+' ms';$('#vol').value=Math.round(P.set.vol*100);
+  latInfo();$('#vol').value=Math.round(P.set.vol*100);
   $$('#namesSeg button').forEach(b=>b.classList.toggle('on',b.dataset.v===P.set.names));$$('#goalSeg button').forEach(b=>b.classList.toggle('on',+b.dataset.v===P.set.goal));renderInput();renderSync()}
+/* ---------- calibración de ritmo ---------- */
 let CAL=null;
-$('#calBtn').addEventListener('click',()=>{const A=audio();if(!A||CAL)return;A.resume();const n=10,iv=.6,t0=A.currentTime+.6,clicks=[];for(let i=0;i<n;i++){click(t0+i*iv,i%4===0);clicks.push(perfAt(t0+i*iv))}
-  CAL={clicks,taps:[]};$('#latVal').textContent='toca con cada clic…';
-  setTimeout(()=>{const offs=[];CAL.taps.forEach(tp=>{let best=null;CAL.clicks.slice(2).forEach(c=>{const d=tp-c;if(Math.abs(d)<300&&(best==null||Math.abs(d)<Math.abs(best)))best=d});if(best!=null)offs.push(best)});
-    CAL=null;if(offs.length<4){$('#latVal').textContent=P.set.lat+' ms';gt('No detecté suficientes toques. Inténtalo otra vez.');return}
-    offs.sort((a,b)=>a-b);P.set.lat=clamp(Math.round(offs[offs.length>>1]/5)*5,-100,250);save();renderYou();gt(`Latencia calibrada: ${P.set.lat} ms`)},600+n*iv*1000+500)});
+const CALN=10,CALIV=700;
+function latInfo(){const e=$('#latSmall');if(!e)return;const ol=ac?Math.round(outLat()*1000):null;e.textContent=`Compensación actual: ${P.set.lat>0?'+':''}${P.set.lat} ms`+(ol!=null?` · audio de tu equipo ≈ ${ol} ms`:'')}
+function openCal(){const A=audio();if(A&&A.state==='suspended')A.resume();CAL=null;
+  openModal(`<h2>Calibrar ritmo</h2><p class="sub">Toca cualquier tecla justo cuando cada nota llegue a la línea amarilla</p>
+    <canvas id="calCv" class="calcv" aria-label="Notas de calibración"></canvas>
+    <div class="calscale"><span>Antes</span><div id="calDots"><i class="mid"></i></div><span>Después</span></div>
+    <p class="calmsg" id="calMsg">Sirve tu teclado MIDI, cualquier letra, la barra espaciadora o tocar la pantalla. Cada nota suena con un clic.</p>
+    <div class="calres" id="calRes" hidden><div class="calbig" id="calVal">0 ms</div><label class="note" for="calRange">Ajuste fino</label><input type="range" id="calRange" min="-100" max="250" step="5"><p class="note">Si el juego te marca “Tarde” aunque sientes que vas a tiempo, muévelo a la derecha. Si te marca “Temprano”, a la izquierda.</p></div>
+    <p class="note" id="calSys"></p>
+    <div class="mfoot"><button class="btn pri" id="calGo">Empezar</button><button class="btn blu" id="calSave" hidden>Guardar</button><button class="btn" id="calNo">Cancelar</button></div>`,{calGo:calRun,calSave:calSave,calNo:closeModal});
+  const ol=Math.round(outLat()*1000);$('#calSys').textContent=ol>80?`El audio de tu equipo tarda unos ${ol} ms: parecen audífonos Bluetooth. Con audífonos de cable o bocinas irá mucho mejor.`:`El audio de tu equipo tarda unos ${ol} ms. Eso ya lo compenso solo en el metrónomo y el acompañamiento.`;
+  const cv2=$('#calCv');cv2.addEventListener('pointerdown',e=>{e.preventDefault();calTap(e.timeStamp)});calDraw(performance.now())}
+function calRun(){const A=audio();if(A.state==='suspended')A.resume();const T0=performance.now()+1800,notes=[];for(let i=0;i<CALN;i++){const T=T0+i*CALIV;notes.push(T);click(ctxAt(T),i%4===0)}
+  CAL={on:true,notes,taps:new Array(CALN).fill(null)};$('#calGo').hidden=true;$('#calSave').hidden=true;$('#calRes').hidden=true;$('#calDots').innerHTML='<i class="mid"></i>';$('#calMsg').textContent='Las dos primeras son de práctica…';
+  const end=notes[CALN-1]+600,loop=now=>{if(!CAL||!CAL.on)return;calDraw(now);if(now<end)requestAnimationFrame(loop);else calDone()};requestAnimationFrame(loop)}
+function calTap(ts){if(!CAL||!CAL.on)return;let bi=-1,bd=1e9;CAL.notes.forEach((T,i)=>{const d=ts-T;if(Math.abs(d)<CALIV/2&&Math.abs(d)<Math.abs(bd)){bd=d;bi=i}});if(bi<0||CAL.taps[bi]!=null)return;
+  CAL.taps[bi]=bd;const dots=$('#calDots');if(dots){const i=document.createElement('i');i.className=bi<2?'w':'';i.style.left=clamp(50+bd/200*50,3,97)+'%';dots.appendChild(i)}
+  const done=CAL.taps.filter((x,i)=>i>=2&&x!=null).length;if(bi>=2)$('#calMsg').textContent=`${done} de ${CALN-2} · ${Math.abs(bd)<25?'justo en la línea':bd>0?Math.round(bd)+' ms después':Math.round(-bd)+' ms antes'}`}
+function calDone(){CAL.on=false;const offs=CAL.taps.slice(2).filter(x=>x!=null);
+  if(offs.length<5){$('#calMsg').textContent='No detecté suficientes toques. Inténtalo otra vez tocando con cada nota.';const g=$('#calGo');g.hidden=false;g.textContent='Repetir';return}
+  const so=offs.slice().sort((a,b)=>a-b),med=so[so.length>>1],mean=offs.reduce((a,b)=>a+b,0)/offs.length,sd=Math.sqrt(offs.reduce((a,b)=>a+(b-mean)**2,0)/offs.length);
+  const v=clamp(Math.round(med/5)*5,-100,250);CAL.res=v;const r=$('#calRange');r.value=v;calShow(v);
+  $('#calMsg').textContent=(Math.abs(v)<=20?'Vas muy parejo con la línea.':v>0?`Tocas unos ${v} ms después de la línea. Lo voy a compensar al calificarte.`:`Tocas unos ${-v} ms antes de la línea. Lo voy a compensar al calificarte.`)+(sd>60?' Tus toques variaron bastante; si quieres, repite para afinar.':'');
+  r.oninput=()=>calShow(+r.value);$('#calRes').hidden=false;$('#calSave').hidden=false;const g=$('#calGo');g.hidden=false;g.textContent='Repetir'}
+function calShow(v){$('#calVal').textContent=(v>0?'+':'')+v+' ms'}
+function calSave(){P.set.lat=+$('#calRange').value;save();closeModal();renderYou();gt(`Ritmo calibrado: ${P.set.lat>0?'+':''}${P.set.lat} ms`)}
+function calDraw(now){const c=$('#calCv');if(!c)return;const dpr=Math.min(2,devicePixelRatio||1),w=c.clientWidth,h=c.clientHeight;if(c.width!==Math.round(w*dpr)){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr)}
+  const g=c.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);const ly=h*.78,pps=(ly)/1.2,cx0=w/2,nw=Math.min(120,w*.3);
+  let near=false;if(CAL)CAL.notes.forEach((T,i)=>{const y=ly-(T-now)/1000*pps;if(y<-30||y>h+30)return;if(Math.abs(T-now)<70)near=true;const tapped=CAL.taps[i]!=null;
+    g.globalAlpha=now>T+250&&!tapped?.3:1;g.fillStyle=tapped?TH.yel:(i<2?TH.gry:TH.red);g.beginPath();g.roundRect?g.roundRect(cx0-nw/2,y-22,nw,22,8):g.rect(cx0-nw/2,y-22,nw,22);g.fill();g.globalAlpha=1});
+  g.fillStyle=TH.yel;g.globalAlpha=near?1:.55;g.fillRect(0,ly-1.5,w,near?5:3);g.globalAlpha=1}
+$('#calBtn').addEventListener('click',openCal);
 $('#vol').addEventListener('input',e=>{P.set.vol=e.target.value/100;if(master)master.gain.value=P.set.vol;save()});
 $('#namesSeg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;P.set.names=b.dataset.v;save();renderYou()});
 $('#goalSeg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;P.set.goal=+b.dataset.v;save();renderYou()});
