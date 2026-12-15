@@ -238,6 +238,7 @@ textarea{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px
 .layers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px;margin-top:14px}
 .layer{border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:6px;background:#fff;text-align:left}.layer b{font-size:18px}.layer small{color:var(--mut);font-size:14px}.layer .btn{margin-top:8px;align-self:flex-start}.layer[disabled]{opacity:.5}
 .saved{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:18px;overflow:hidden;margin-top:12px}.saved>div{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line)}.saved>div:last-child{border:0}.saved b{display:block}.saved small{color:var(--mut);font-size:14px}.saved .sp{flex:1}
+.keysel{border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:16px;background:#fff;max-width:200px}
 .qbig{font-size:46px;font-weight:800;letter-spacing:-.03em;line-height:1.1;margin:6px 0 2px}.cmps{display:flex;flex-direction:column;gap:8px;margin:12px 0}.cmp{display:grid;grid-template-columns:9.5em minmax(0,1fr) 3em;gap:10px;align-items:center;font-size:15px}.cmp b{text-align:right}
 .secs{display:flex;gap:3px;margin:6px 0 4px;flex-wrap:wrap}.secs i{flex:1 0 14px;max-width:40px;height:14px;border-radius:4px}
 .diffs{margin-top:10px}.diffs summary{cursor:pointer;font-weight:600;min-height:32px}.diffs ul{margin:8px 0 0;padding-left:18px;max-height:220px;overflow:auto;font-size:15px}.diffs li{margin:4px 0}
@@ -930,7 +931,7 @@ function scoreChroma(notes,dur,dt,shift){const nF=Math.ceil(dur/dt)+1,raw=Array.
 function poolChroma(fr,k){const o=[];for(let i=0;i<fr.length;i+=k){const c=new Float32Array(12);let any=false;for(let j=i;j<Math.min(fr.length,i+k);j++)if(fr[j]){any=true;for(let q=0;q<12;q++)c[q]+=fr[j][q]}if(!any){o.push(null);continue}let n=0;for(const v of c)n+=v*v;n=Math.sqrt(n);for(let q=0;q<12;q++)c[q]/=n;o.push(c)}return o}
 const cdist=(a,b)=>!a||!b?.55:1-(a[0]*b[0]+a[1]*b[1]+a[2]*b[2]+a[3]*b[3]+a[4]*b[4]+a[5]*b[5]+a[6]*b[6]+a[7]*b[7]+a[8]*b[8]+a[9]*b[9]+a[10]*b[10]+a[11]*b[11]);
 function bestShift(A,S){const pa=new Float32Array(12),ps=new Float32Array(12);A.forEach(c=>{if(c)for(let k=0;k<12;k++)pa[k]+=c[k]});S.forEach(c=>{if(c)for(let k=0;k<12;k++)ps[k]+=c[k]});
-  let best=0,bv=-1e9;for(let s=-6;s<6;s++){let v=0;for(let k=0;k<12;k++)v+=pa[(k+s+12)%12]*ps[k];if(v>bv){bv=v;best=s}}return best}
+  const sc=[];for(let s=-6;s<6;s++){let v=0;for(let k=0;k<12;k++)v+=pa[(k+s+12)%12]*ps[k];sc.push([s,v])}return sc.sort((a,b)=>b[1]-a[1]).map(x=>x[0])}
 async function dtw(A,B){const N=A.length,M=B.length,D=new Float32Array(N*M),P=new Uint8Array(N*M),INF=1e30,freeA=Math.floor(N*.35);
   for(let i=0;i<N;i++){if(i%200===199)await sleep0();for(let j=0;j<M;j++){const c=cdist(A[i],B[j]),x=i*M+j;let best,bp;
       if(j===0){best=i<=freeA?0:(i>0?D[x-M]+c:0);bp=i<=freeA?0:1}else if(i===0){best=D[x-1]+c;bp=2}
@@ -967,10 +968,11 @@ function beatLock(sb,warp,AB){const W=sb.map(warp),iv=AB.length>1?(AB[AB.length-
     if(a<0){const r=(A[known[1]]-A[known[0]])/(sb[known[1]]-sb[known[0]]);A[k]=A[known[0]]-(sb[known[0]]-sb[k])*r}else if(b<0){const n=known.length,r=(A[known[n-1]]-A[known[n-2]])/(sb[known[n-1]]-sb[known[n-2]]);A[k]=A[known[n-1]]+(sb[k]-sb[known[n-1]])*r}else A[k]=A[a]+(A[b]-A[a])*(sb[k]-sb[a])/(sb[b]-sb[a])}
   for(let k=1;k<A.length;k++)if(A[k]<=A[k-1])A[k]=A[k-1]+1e-3;
   return {f:t=>{if(t<=sb[0])return A[0]-(sb[0]-t)*((A[1]-A[0])/(sb[1]-sb[0]||1));let lo=0,hi=sb.length-2;while(lo<hi){const m=(lo+hi+1)>>1;if(sb[m]<=t)lo=m;else hi=m-1}const k=Math.min(lo,sb.length-2);return A[k]+(A[k+1]-A[k])*(t-sb[k])/((sb[k+1]-sb[k])||1)},locked:locked/sb.length}}
-async function alignScore(rec,sc,audioMono,onStep){const fr=chromaFrames(audioMono,11025),aRaw=fr.ch.map(normChroma),POOL=1,A=poolChroma(aRaw,POOL),dt=CDT*POOL;
+async function alignScore(rec,sc,audioMono,onStep,forced){const fr=chromaFrames(audioMono,11025),aRaw=fr.ch.map(normChroma),POOL=1,A=poolChroma(aRaw,POOL),dt=CDT*POOL;
   const all=sc.parts.filter(p=>!p.drum).flatMap(p=>p.notes),dur=Math.max(...all.map(n=>n.e));
-  onStep('key');await sleep0();const S0=poolChroma(scoreChroma(all,dur,CDT,0),POOL),shift=bestShift(A,S0),S=shift?poolChroma(scoreChroma(all,dur,CDT,shift),POOL):S0;
-  onStep('align');await sleep0();const {path,cost}=await dtw(A,S),warp0=warpFrom(path,S.length,dt,fr.off),beats=rec.beats,BL=sc.beats&&sc.beats.length>3&&beats.length>3?beatLock(sc.beats,warp0,beats):null,warp=BL?BL.f:warp0;
+  onStep('key');await sleep0();const S0=poolChroma(scoreChroma(all,dur,CDT,0),POOL),rank=bestShift(A,S0),cands=forced!=null?[forced]:[...new Set([0,...rank.slice(0,3)])];
+  let best=null;for(const sh of cands){const Ss=sh?poolChroma(scoreChroma(all,dur,CDT,sh),POOL):S0,r=await dtw(A,Ss),adj=r.cost-(sh===0?.015:0);if(!best||adj<best.adj)best={sh,S:Ss,path:r.path,cost:r.cost,adj}}
+  const shift=best.sh,S=best.S;onStep('align');await sleep0();const {path,cost}=best,warp0=warpFrom(path,S.length,dt,fr.off),beats=rec.beats,BL=sc.beats&&sc.beats.length>3&&beats.length>3?beatLock(sc.beats,warp0,beats):null,warp=BL?BL.f:warp0;
   const parts=sc.parts.filter(p=>!p.drum&&p.notes.length).map(p=>{const role=roleOf(p.name,p.notes),hasH=p.notes.some(n=>n.h==='L');
     const ns=p.notes.map(n=>{const t=snapGrid(warp(n.s),beats,.03),e=snapGrid(warp(n.e),beats,.03);return {m:n.m+shift,t,d:Math.max(.06,e-t),h:n.h||(hasH?'R':(role==='bass'?'L':'R'))}}).filter(n=>n.t>=0&&n.t<rec.dur+1).sort((a,b)=>a.t-b.t||a.m-b.m);
     if(!hasH&&role!=='bass'&&role!=='vocals'){const lows=ns.filter(n=>n.m<60).length;if(lows>ns.length*.2&&lows<ns.length*.8)ns.forEach(n=>n.h=n.m<60?'L':'R')}
@@ -1089,19 +1091,21 @@ function scoreBoxHtml(r){const s=r.score;if(!s)return `<h3>Partitura</h3><p clas
     <div class="cmps">${row('Acordes',rp.chords)}${row('Melodía de la voz',rp.voz)}${row('Bajo',rp.bajo)}</div>
     ${rp.sections&&rp.sections.some(v=>v!=null)?`<p class="note">Acordes por sección (4 compases cada una)</p><div class="secs">${rp.sections.map((v,i)=>`<i title="Compases ${i*4+1} a ${i*4+4}: ${v==null?'sin datos':v+'%'}" style="background:${v==null?'var(--sf2)':v>=75?'var(--blu)':v>=50?'var(--yel)':'var(--red)'}"></i>`).join('')}</div>`:''}
     ${dl.length?`<details class="diffs"><summary>Dónde no coinciden (${dl.length})</summary><ul>${dl.join('')}</ul></details>`:''}
+    <div class="setrow" style="border:0;padding:4px 0"><span>Tono de la partitura<small>Si suena desafinada contra la grabación, fuérzalo aquí</small></span><select id="scKey" class="keysel">${[['auto','Automático']].concat(Array.from({length:12},(_,i)=>{const v=i-6;return [String(v),v===0?'Sin transponer':(v>0?'+':'−')+Math.abs(v)+(Math.abs(v)===1?' semitono':' semitonos')]})).map(([v,t])=>`<option value="${v}" ${(s.forced==null?'auto':String(s.forced))===v?'selected':''}>${t}</option>`).join('')}</select></div>
     <div class="mfoot" style="margin-top:14px"><button class="btn blu" id="scDl">Descargar MIDI cuadrado</button><label class="btn" for="scFile">Cambiar partitura</label><input type="file" id="scFile" accept=".mid,.midi,.musicxml,.xml,.mxl" hidden><button class="btn" id="scDel">Quitar</button></div><div id="scRun"></div>`}
 function scoreBind(r){const f=$('#scFile');if(f)f.addEventListener('change',e=>{const x=e.target.files[0];if(x)labScore(r,x);e.target.value=''});
   const dlb=$('#scDl');if(dlb)dlb.onclick=()=>{const parts=r.score.parts.map(p=>({name:p.name,notes:p.notes.map(([m,t,d])=>({m,t,d}))}));const a=document.createElement('a');a.href=URL.createObjectURL(exportMidi(r,parts));a.download=r.title.replace(/[^\p{L}\p{N} _.-]/gu,'').trim()+' cuadrado.mid';document.body.appendChild(a);a.click();a.remove();gt('Descargando el MIDI cuadrado con el tempo de la grabación')};
+  const ks=$('#scKey');if(ks)ks.onchange=async()=>{let f=null;try{const d=await IDB.get('data',r.id);f=d&&d.scoreFile}catch(e){}if(!f){gt('Vuelve a subir la partitura para cambiar el tono');return}labScore(r,f,ks.value==='auto'?null:+ks.value)};
   const del=$('#scDel');if(del)del.onclick=async()=>{if(!del.dataset.c){del.dataset.c=1;del.textContent='Toca otra vez para quitar';return}delete r.score;await labSaveRec(r);labResult()}}
 async function labSaveRec(r){try{const d=await IDB.get('data',r.id);if(d){d.rec=r;await IDB.put('data',d)}const m=await IDB.get('meta',r.id);if(m){m.hasScore=!!r.score;await IDB.put('meta',m)}}catch(e){}}
-async function labScore(r,file){const box=$('#scRun');const S=[['read','Leyendo la partitura'],['key','Buscando el tono'],['align','Cuadrándola con la grabación'],['cmp','Comparando con lo detectado']];
+async function labScore(r,file,forced){const box=$('#scRun');const S=[['read','Leyendo la partitura'],['key','Buscando el tono'],['align','Cuadrándola con la grabación'],['cmp','Comparando con lo detectado']];
   box.innerHTML=`<ul class="steps2">${S.map(([k,t])=>`<li id="sc-${k}"><i></i><span><b>${t}</b></span><span class="stxt" id="scx-${k}"></span></li>`).join('')}</ul>`;
   const step=k=>{let on=true;S.forEach(([x])=>{const li=$('#sc-'+x);if(!li)return;if(x===k){li.className='run';on=false}else if(on)li.className='ok'})};
   try{step('read');const sc=await readScore(file);const nn=sc.parts.reduce((a,p)=>a+p.notes.length,0);if(nn<8)throw new Error('La partitura casi no tiene notas');$('#scx-read').textContent=`${sc.parts.length} ${sc.parts.length===1?'parte':'partes'} · ${nn} notas`;
     let mono;if(LAB.stems)mono=await rs(f32Buf(sumStems(LAB.stems,['vocals','bass','other']),22050),11025);else{const ab=await new OfflineAudioContext(1,1,11025).decodeAudioData(await LAB.file.arrayBuffer());mono=ab.getChannelData(0)}
-    const res=await alignScore(r,sc,mono,step);S.forEach(([x])=>{const li=$('#sc-'+x);if(li)li.className='ok'});
-    r.score={name:file.name.replace(/\.[a-z0-9]+$/i,''),shift:res.shift,quality:res.quality,report:res.report,chords:res.chords,parts:res.parts.map(p=>({name:p.name,role:p.role,notes:p.notes.map(n=>[n.m,+n.t.toFixed(3),+n.d.toFixed(3),n.h])}))};
-    await labSaveRec(r);gt('Partitura cuadrada y guardada');setTimeout(labResult,500)}
+    const res=await alignScore(r,sc,mono,step,forced);S.forEach(([x])=>{const li=$('#sc-'+x);if(li)li.className='ok'});
+    r.score={name:file.name.replace(/\.[a-z0-9]+$/i,''),forced:forced??null,shift:res.shift,quality:res.quality,report:res.report,chords:res.chords,parts:res.parts.map(p=>({name:p.name,role:p.role,notes:p.notes.map(n=>[n.m,+n.t.toFixed(3),+n.d.toFixed(3),n.h])}))};
+    await labSaveRec(r);try{const d=await IDB.get('data',r.id);if(d){d.scoreFile=file;await IDB.put('data',d)}}catch(e){}gt('Partitura cuadrada y guardada');setTimeout(labResult,500)}
   catch(err){box.insertAdjacentHTML('beforeend',`<div class="warn">${esc(err.message||'No pude cuadrar la partitura')}</div>`)}}
 function labSong(r,layer){const notes=[],D=r.down,barOf=t=>{let b=1;for(let i=0;i<D.length;i++){if(D[i]<=t+1e-3)b=i+1;else break}return b};
   if(layer==='acordes'||layer==='pc'){let prev=[60,64,67];for(const [t0,t1,,root,q] of (layer==='pc'?r.score.chords:r.chords)){const iv=q==='m'?[0,3,7]:[0,4,7];let best=null,bs=1e9;
