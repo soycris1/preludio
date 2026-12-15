@@ -210,6 +210,7 @@ textarea{width:100%;border:1px solid var(--line);border-radius:10px;padding:10px
       <div class="opt"><span>Repetir una parte<small id="loopTxt">Marca inicio y fin mientras suena</small></span><div style="display:flex;gap:6px"><button class="btn" id="pA">Inicio</button><button class="btn" id="pB">Fin</button><button class="btn" id="pX">Quitar</button></div></div>
       <div class="opt" id="oVol" hidden><span>Volumen de la canción</span><input type="range" id="pVol" min="0" max="100" step="1" style="max-width:170px" aria-label="Volumen de la canción"></div>
       <div class="opt" id="oDuck" hidden><span>La parte que tocas<small>Bájala para reemplazarla tú</small></span><div class="seg" id="pDuck"><button data-g="1">Normal</button><button data-g=".25">Baja</button><button data-g="0">Quitar</button></div></div>
+      <div class="opt" id="oSync" hidden><span>Ajustar sincronía<small id="syncTxt">Si esta parte suena adelantada o atrasada</small></span><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn" data-sy="-1b">−1 pulso</button><button class="btn" data-sy="-.04">Antes</button><button class="btn" data-sy=".04">Después</button><button class="btn" data-sy="1b">+1 pulso</button></div></div>
       <div class="opt"><span>Terminar y ver resultado</span><button class="btn" id="pEnd">Terminar</button></div>
     </div>
   </div>
@@ -458,7 +459,7 @@ function openPlayer(s,step,opts){audio();toggleOpts(false);
   Object.assign(PL,{labKey:null,duck:1,open:true,song:s,step,hands:step?step.h:'B',wait:step?step.w:true,speed:step?step.sp:.85,listen:false,metro:false,playing:false,frozen:false,loopA:null,loopB:null,pops:[],sparks:[],lastErr:0,lastTip:0},opts||{});
   PL.keyCol.clear();PL.auto.clear();if(PL.hands==='R'&&!s.hasR)PL.hands='B';if(PL.hands==='L'&&!s.hasL)PL.hands='B';
   $('#pTitle').textContent=s.title;$('#pSub').textContent=step?step.lbl:s.lab?s.comp:'Práctica libre';
-  if(PL.el){PL.el.pause();PL.el=null}$('#oVol').hidden=!s.audioMode;$('#oDuck').hidden=!(s.audioMode&&LAB.stems);
+  if(PL.el){PL.el.pause();PL.el=null}$('#oSync').hidden=!(s.audioMode&&s.lab&&s.lab.layer[0]==='p');$('#oVol').hidden=!s.audioMode;$('#oDuck').hidden=!(s.audioMode&&LAB.stems);
   if(s.audioMode){OL=outLat();const el=PL.el=new Audio(labPlayUrl());el.preservesPitch=true;el.playbackRate=PL.speed;el.volume=PL.vol??1;el.onended=()=>{if(PL.open&&PL.playing&&PL.loopB==null)finish()}}
   $('#player').hidden=false;document.body.style.overflow='hidden';resize();PL.stats=newStats();seek(-s.countIn);syncCtl();
   hint(pcMode()?'Pulsa ▶ o espacio. Toca con las letras que ves en las teclas.':'Pulsa ▶ o espacio para empezar.','tip',true)}
@@ -798,6 +799,12 @@ $('#pPlay').addEventListener('click',togglePlay);$('#pBack').addEventListener('c
 $('#pOptB').addEventListener('click',e=>{e.stopPropagation();toggleOpts()});
 addEventListener('click',e=>{const o=$('#pOpts');if(!o.hidden&&!o.contains(e.target)&&e.target.id!=='pOptB')toggleOpts(false)});
 $('#pSpd').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(PL.playing&&!PL.frozen){PL.aS=PL.t;PL.aP=performance.now()}PL.speed=+b.dataset.s;if(PL.el)PL.el.playbackRate=PL.speed;syncCtl()});
+function secRange(s,t){const T=s.barT;let b=1;for(let i=1;i<T.length;i++){if(T[i]<=t+1e-3)b=i;else break}const s0=Math.floor((b-1)/4)*4+1;return {a:T[s0]??0,z:T[s0+4]??1e9,b0:s0,b1:s0+3}}
+function syncNudge(code){const s=PL.song;if(!s||!s.lab||!LAB.rec||!LAB.rec.score)return;const ib=(s.beats.length>1?(s.beats[s.beats.length-1]-s.beats[0])/(s.beats.length-1):.5),d=code.endsWith('b')?parseFloat(code)*ib:parseFloat(code),{a,z,b0,b1}=secRange(s,Math.max(0,PL.t));
+  const mv=t=>t>=a-1e-3&&t<z-1e-3;for(const n of s.notes)if(mv(n.t))n.t+=d;s.notes.sort((x,y)=>x.t-y.t||x.m-y.m);if(s.chords)s.chords.forEach(c=>{if(mv(c[0])){c[0]=+(c[0]+d).toFixed(3);c[1]=+(c[1]+d).toFixed(3)}});
+  const sc=LAB.rec.score;sc.parts.forEach(p=>{p.notes.forEach(n=>{if(mv(n[1]))n[1]=+(n[1]+d).toFixed(3)});p.notes.sort((x,y)=>x[1]-y[1])});if(sc.chords&&s.chords!==sc.chords)sc.chords.forEach(c=>{if(mv(c[0])){c[0]=+(c[0]+d).toFixed(3);c[1]=+(c[1]+d).toFixed(3)}});
+  sc.nudges=(sc.nudges||0)+1;labSaveRec(LAB.rec);seek(PL.t);PL.aP=performance.now();PL.aS=PL.t;$('#syncTxt').textContent=`Compases ${b0}–${b1}: movido ${d>0?'+':''}${Math.round(d*1000)} ms. Se guardó.`}
+$('#oSync').addEventListener('click',e=>{const b=e.target.closest('[data-sy]');if(b)syncNudge(b.dataset.sy)});
 $('#pVol').addEventListener('input',e=>{PL.vol=e.target.value/100;if(PL.el)PL.el.volume=PL.vol});
 $('#pDuck').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||!PL.el)return;PL.duck=+b.dataset.g;const el=PL.el,t=el.currentTime,was=!el.paused;el.src=labPlayUrl();el.playbackRate=PL.speed;el.currentTime=t;if(was)el.play().catch(()=>{});syncCtl()});
 $('#pHands').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setHands(b.dataset.h)});
@@ -840,7 +847,7 @@ function tempoOf(o,fps){const lmin=Math.floor(fps*60/200),lmax=Math.ceil(fps*60/
 function beatTrack(o,p){const N=o.length,C=new Float32Array(N),B=new Int32Array(N).fill(-1),tight=100;
   for(let t=0;t<N;t++){let best=-1e9,bi=-1;const a=Math.max(0,Math.round(t-2*p)),z=Math.round(t-p/2);for(let u=a;u<=z;u++){const s=C[u]-tight*Math.log((t-u)/p)**2;if(s>best){best=s;bi=u}}C[t]=o[t]+(bi>=0?Math.max(0,best):0);B[t]=bi>=0&&best>0?bi:-1}
   let t=N-1,bv=-1;for(let u=Math.max(0,Math.floor(N-p));u<N;u++)if(C[u]>bv){bv=C[u];t=u}const out=[];while(t>=0){out.push(t);t=B[t]}return out.reverse()}
-function beatsOf(x,sr){const E=onsetEnv(x,sr),p=tempoOf(E.o,E.fps),fr=beatTrack(E.o,p);let beats=fr.map(f=>f/E.fps+E.off+.02);
+function beatsOf(x,sr){const E=onsetEnv(x,sr),p=tempoOf(E.o,E.fps),fr=beatTrack(E.o,p);let beats=fr.map(f=>f/E.fps+E.off+.035);
   const iv=p/E.fps;if(beats.length<4){beats=[];for(let t=E.off;t<x.length/sr;t+=iv)beats.push(t)}
   while(beats[0]-iv>=0)beats.unshift(beats[0]-iv);const end=x.length/sr;while(beats[beats.length-1]+iv<end)beats.push(beats[beats.length-1]+iv);
   const lowAt=b=>{const f=Math.round((b-E.off)*E.fps);let s=0;for(let j=f-1;j<=f+1;j++)s+=E.low[j]||0;return s};
@@ -956,23 +963,23 @@ function alignedSim(aFrames,off,parts){const nF=aFrames.length,raw=Array.from({l
 function onsetSim(env,parts){const {o,fps,off}=env;let s=0,c=0;const seen=new Set();for(const p of parts)for(const n of p.notes){const f=Math.round((n.t-off)*fps);if(f<1||f>=o.length-1||seen.has(f))continue;seen.add(f);s+=Math.max(o[f-1],o[f],o[f+1]);c++}return c?s/c:0}
 const shiftParts=(parts,d)=>parts.map(p=>({...p,notes:p.notes.map(n=>({...n,t:n.t+d}))}));
 function roleOf(name,notes){const n=(name||'').toLowerCase();if(/voz|voice|vocal|cant|melod|lead|soprano/.test(n))return 'vocals';if(/bajo|bass|contrabajo/.test(n))return 'bass';const av=notes.reduce((a,x)=>a+x.m,0)/notes.length;return av<48?'bass':'other'}
+function beatSimF(sb,notes,shift,aRaw,off){const sbC=[];for(let k=0;k+1<sb.length;k++){const c=new Float32Array(12),a=sb[k],z=sb[k+1];for(const n of notes){const ov=Math.min(z,n.e)-Math.max(a,n.s);if(ov>0)c[(((n.m+shift)%12)+12)%12]+=ov}sbC.push(normChroma(c))}sbC.push(null);
+  return G=>{const gC=[];for(let j=0;j<G.length;j++){const a=Math.max(0,Math.round((G[j]-off)/CDT)),z=Math.min(aRaw.length,Math.max(a+1,Math.round(((G[j+1]??G[j]+.5)-off)/CDT))),c=new Float32Array(12);let any=false;for(let f=a;f<z;f++)if(aRaw[f]){any=true;for(let q=0;q<12;q++)c[q]+=aRaw[f][q]}gC.push(any?normChroma(c.map(v=>v/(z-a)*.05)):null)}
+    return (k,j)=>{const x=sbC[k],y=gC[j];if(!x||!y)return .5;let d=0;for(let q=0;q<12;q++)d+=x[q]*y[q];return d}}}
 function gridsFor(AB){const iv=AB.length>1?(AB[AB.length-1]-AB[0])/(AB.length-1):.5,half=[];for(let i=0;i<AB.length;i++){half.push(AB[i]);if(i+1<AB.length)half.push((AB[i]+AB[i+1])/2)}
   return [{G:AB,giv:iv},{G:half,giv:iv/2},{G:AB.filter((_,i)=>i%2===0),giv:iv*2},{G:AB.filter((_,i)=>i%2===1),giv:iv*2}]}
-function beatLock(sb,warp,grid){const W=sb.map(warp),G=grid.G,giv=grid.giv;if(G.length<4)return null;
+function beatLock(sb,warp,grid,simF){const W=sb.map(warp),G=grid.G,giv=grid.giv,K=sb.length;if(G.length<4||K<4)return null;const sim=simF?simF(G):null;
   const near=t=>{let lo=0,hi=G.length-1;while(lo<hi){const m=(lo+hi)>>1;if(G[m]<t)lo=m+1;else hi=m}if(lo>0&&Math.abs(G[lo-1]-t)<Math.abs(G[lo]-t))lo--;return lo};
-  let k0=0;for(let k=0;k<sb.length;k++)if(W[k]>=G[0]-giv*.5){k0=k;break}
-  const track=j0=>{const J=new Int32Array(sb.length).fill(-1);let j=j0,locked=1,tot=Math.abs(G[j0]-W[k0]);J[k0]=j;
-    for(let k=k0+1;k<sb.length;k++){let best=-1,bc=1e9;for(const c of [j+1,j+2]){if(c>=G.length)continue;const cost=Math.abs(G[c]-W[k])+(c-j-1)*.6*giv;if(cost<bc){bc=cost;best=c}}
-      if(best<0||Math.abs(G[best]-W[k])>1.4*giv){const r=near(W[k]);if(r>j&&Math.abs(G[r]-W[k])<.5*giv){best=r;tot+=giv}else if(best<0||Math.abs(G[best]-W[k])>2.5*giv){J[k]=-1;tot+=giv;continue}}
-      tot+=bc;j=best;J[k]=j;locked++}return {J,locked,tot}};
-  const n0=near(W[k0]);let bestT=null;for(let d=-3;d<=3;d++){const j0=n0+d;if(j0<0||j0>=G.length)continue;const r=track(j0);if(!bestT||r.tot<bestT.tot)bestT=r}
-  const J=bestT.J,locked=bestT.locked;
-  const A=new Float64Array(sb.length);const known=[];for(let k=0;k<sb.length;k++)if(J[k]>=0){A[k]=G[J[k]];known.push(k)}
-  if(known.length<2)return null;
-  for(let k=0;k<sb.length;k++){if(J[k]>=0)continue;let a=-1,b=-1;for(const q of known){if(q<k)a=q;else{b=q;break}}
-    if(a<0){const r=(A[known[1]]-A[known[0]])/(sb[known[1]]-sb[known[0]]);A[k]=A[known[0]]-(sb[known[0]]-sb[k])*r}else if(b<0){const n=known.length,r=(A[known[n-1]]-A[known[n-2]])/(sb[known[n-1]]-sb[known[n-2]]);A[k]=A[known[n-1]]+(sb[k]-sb[known[n-1]])*r}else A[k]=A[a]+(A[b]-A[a])*(sb[k]-sb[a])/(sb[b]-sb[a])}
-  for(let k=1;k<A.length;k++)if(A[k]<=A[k-1])A[k]=A[k-1]+1e-3;
-  return {f:t=>{if(t<=sb[0])return A[0]-(sb[0]-t)*((A[1]-A[0])/(sb[1]-sb[0]||1));let lo=0,hi=sb.length-2;while(lo<hi){const m=(lo+hi+1)>>1;if(sb[m]<=t)lo=m;else hi=m-1}const k=Math.min(lo,sb.length-2);return A[k]+(A[k+1]-A[k])*(t-sb[k])/((sb[k+1]-sb[k])||1)},locked:locked/sb.length}}
+  let dmin=1e9,dmax=-1e9;const cand=[];for(let k=0;k<K;k++){const j=near(W[k]);const c=[];for(let q=j-3;q<=j+3;q++)if(q>=0&&q<G.length){c.push(q-k);dmin=Math.min(dmin,q-k);dmax=Math.max(dmax,q-k)}cand.push(c)}
+  const R=dmax-dmin+1,INF=1e9,lam=5,cost=(k,d)=>{const j=k+d;if(j<0||j>=G.length)return 3;const c=Math.min(3,Math.abs(G[j]-W[k])/giv);return sim?.5*c+2*(1-sim(k,j)):c};
+  let V=new Float32Array(R).fill(INF);for(let d=0;d<R;d++)V[d]=cost(0,d+dmin);const BP=[];
+  for(let k=1;k<K;k++){let bi=0;for(let d=1;d<R;d++)if(V[d]<V[bi])bi=d;const nv=new Float32Array(R),bp=new Int32Array(R);const cs=new Set(cand[k].map(x=>x-dmin));
+    for(let d=0;d<R;d++){const stay=V[d],sw=V[bi]+lam;let from,v;if(stay<=sw){from=d;v=stay}else{from=bi;v=sw}nv[d]=v+(cs.has(d)?cost(k,d+dmin):3);bp[d]=from}V=nv;BP.push(bp)}
+  let d=0;for(let q=1;q<R;q++)if(V[q]<V[d])d=q;const D=new Int32Array(K);D[K-1]=d;for(let k=K-1;k>0;k--){d=BP[k-1][d];D[k-1]=d}
+  const A=new Float64Array(K);let ok=0;for(let k=0;k<K;k++){const j=k+D[k]+dmin;if(j>=0&&j<G.length){A[k]=G[j];if(Math.abs(G[j]-W[k])<1.5*giv)ok++}else A[k]=NaN}
+  for(let k=0;k<K;k++)if(isNaN(A[k])){let a=k-1;while(a>=0&&isNaN(A[a]))a--;let b=k+1;while(b<K&&isNaN(A[b]))b++;A[k]=a>=0&&b<K?A[a]+(A[b]-A[a])*(k-a)/(b-a):a>=0?A[a]+(k-a)*giv:A[b]-(b-k)*giv}
+  for(let k=1;k<K;k++)if(A[k]<=A[k-1])A[k]=A[k-1]+1e-3;
+  return {f:t=>{if(t<=sb[0])return A[0]-(sb[0]-t)*((A[1]-A[0])/(sb[1]-sb[0]||1));if(t>=sb[K-1])return A[K-1]+(t-sb[K-1])*((A[K-1]-A[K-2])/(sb[K-1]-sb[K-2]||1));let lo=0,hi=K-2;while(lo<hi){const m=(lo+hi+1)>>1;if(sb[m]<=t)lo=m;else hi=m-1}return A[lo]+(A[lo+1]-A[lo])*(t-sb[lo])/((sb[lo+1]-sb[lo])||1)},locked:ok/K,map:A}}
 async function alignScore(rec,sc,audioMono,onStep,forced){const fr=chromaFrames(audioMono,11025),aRaw=fr.ch.map(normChroma),POOL=1,A=poolChroma(aRaw,POOL),dt=CDT*POOL;
   const all=sc.parts.filter(p=>!p.drum).flatMap(p=>p.notes),dur=Math.max(...all.map(n=>n.e));
   onStep('key');await sleep0();const S0=poolChroma(scoreChroma(all,dur,CDT,0),POOL),rank=bestShift(A,S0),cands=forced!=null?[forced]:[...new Set([0,...rank.slice(0,3)])];
@@ -982,7 +989,9 @@ async function alignScore(rec,sc,audioMono,onStep,forced){const fr=chromaFrames(
     const ns=p.notes.map(n=>{const t=snapGrid(warp(n.s),beats,tol),e=snapGrid(warp(n.e),beats,tol);return {m:n.m+shift,t,d:Math.max(.06,e-t),h:n.h||(hasH?'R':(role==='bass'?'L':'R'))}}).filter(n=>n.t>=0&&n.t<rec.dur+1).sort((a,b)=>a.t-b.t||a.m-b.m);
     if(!hasH&&role!=='bass'&&role!=='vocals'){const lows=ns.filter(n=>n.m<60).length;if(lows>ns.length*.2&&lows<ns.length*.8)ns.forEach(n=>n.h=n.m<60?'L':'R')}
     return {name:p.name,role,notes:ns}});
-  const opts=[{f:warp0,tol:0,how:'dtw'}];if(sc.beats&&sc.beats.length>3&&beats.length>3)for(const g of gridsFor(beats)){const bl=beatLock(sc.beats,warp0,g);if(bl)opts.push({f:bl.f,tol:.03,how:'beat',locked:bl.locked})}
+  const opts=[];if(sc.beats&&sc.beats.length>3&&beats.length>3){const W=sc.beats.map(warp0),iv=(beats[beats.length-1]-beats[0])/(beats.length-1),ratio=(sc.beats.length-1)/Math.max(1,(W[W.length-1]-W[0])/iv),G=gridsFor(beats),use=ratio>1.5?[G[1]]:ratio<.7?[G[2],G[3]]:[G[0]];
+    const simF=beatSimF(sc.beats,all,shift,aRaw,fr.off);for(const g of use){const bl=beatLock(sc.beats,warp0,g,simF);if(bl&&bl.locked>.5)opts.push({f:bl.f,tol:.03,how:'beat',locked:bl.locked})}}
+  if(!opts.length)opts.push({f:warp0,tol:0,how:'dtw'});
   const env=onsetEnv(audioMono,11025),score=ps=>alignedSim(aRaw,fr.off,ps)+.25*Math.min(2,onsetSim(env,ps));
   let pick=null;for(const o of opts){await sleep0();const ps=mk(o.f,o.tol),sim=score(ps)+(o.how==='beat'?.02:0);if(!pick||sim>pick.sim)pick={...o,parts:ps,sim}}
 
@@ -1097,8 +1106,8 @@ function scoreBoxHtml(r){const s=r.score;if(!s)return `<h3>Partitura</h3><p clas
   const row=(t,v)=>v==null?'':`<div class="cmp"><span>${t}</span><div class="hb"><i style="width:${v}%;background:${v>=75?'var(--blu)':v>=50?'var(--yel)':'var(--red)'}"></i></div><b>${v}%</b></div>`;
   const tn=['Do','Do#','Re','Mib','Mi','Fa','Fa#','Sol','Lab','La','Sib','Si'],shTxt=s.shift?`La partitura estaba ${Math.abs(s.shift)} ${Math.abs(s.shift)===1?'semitono':'semitonos'} más ${s.shift>0?'abajo':'arriba'}: la transporté al tono de la grabación.`:'Está en el mismo tono que la grabación.';
   const dl=rp.diffs.map(d=>d.t==='ch'?`<li><b>Compás ${d.bar}${d.bar2>d.bar?'–'+d.bar2:''}</b> la partitura dice ${esc(d.sc)}, detecté ${esc(d.de)}</li>`:`<li><b>Compás ${d.bar}</b> la melodía de la partitura va en ${esc(nm(d.sc,true))}, detecté ${esc(nm(d.de,true))}${d.n>1?` (${d.n} notas distintas)`:''}</li>`);
-  return `<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start"><div><h3>Partitura · ${esc(s.name)}</h3><div class="qbig" style="color:${col}">${q}%</div><p class="note" style="margin-top:0">${verdict}. ${shTxt}</p></div></div>
-    <div class="cmps">${row('Acordes',rp.chords)}${row('Melodía de la voz',rp.voz)}${row('Bajo',rp.bajo)}</div>
+  const beat=rp.how==='beat';return `<div><h3>Partitura · ${esc(s.name)}</h3><div class="qbig" style="color:${beat?'var(--blu)':'#c99a00'};font-size:28px">${beat?'Cuadrada pulso a pulso':'Cuadrada aproximadamente'}</div><p class="note" style="margin-top:0">${beat?'Cada pulso de la partitura quedó amarrado a un pulso de la grabación.':'No pude amarrarla pulso a pulso; puede desfasarse un poco.'} ${shTxt} Verifícala con “Escuchar las notas encima” y, si una parte se corre, ajústala en Opciones → Ajustar sincronía.</p></div>
+    <p class="note" style="margin:14px 0 0">Comparada con lo que yo detecté (una barra baja puede ser error mío, no de la partitura):</p><div class="cmps">${row('Acordes',rp.chords)}${row('Melodía de la voz',rp.voz)}${row('Bajo',rp.bajo)}</div>
     ${rp.sections&&rp.sections.some(v=>v!=null)?`<p class="note">Acordes por sección (4 compases cada una)</p><div class="secs">${rp.sections.map((v,i)=>`<i title="Compases ${i*4+1} a ${i*4+4}: ${v==null?'sin datos':v+'%'}" style="background:${v==null?'var(--sf2)':v>=75?'var(--blu)':v>=50?'var(--yel)':'var(--red)'}"></i>`).join('')}</div>`:''}
     ${dl.length?`<details class="diffs"><summary>Dónde no coinciden (${dl.length})</summary><ul>${dl.join('')}</ul></details>`:''}
     <div class="setrow" style="border:0;padding:4px 0"><span>Tono de la partitura<small>Si suena desafinada contra la grabación, fuérzalo aquí</small></span><select id="scKey" class="keysel">${[['auto','Automático']].concat(Array.from({length:12},(_,i)=>{const v=i-6;return [String(v),v===0?'Sin transponer':(v>0?'+':'−')+Math.abs(v)+(Math.abs(v)===1?' semitono':' semitonos')]})).map(([v,t])=>`<option value="${v}" ${(s.forced==null?'auto':String(s.forced))===v?'selected':''}>${t}</option>`).join('')}</select></div>
