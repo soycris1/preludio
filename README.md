@@ -8,6 +8,8 @@ Funciona con un controlador MIDI (Chrome o Edge en computadora) o con el teclado
 
 Ábrelo en: https://soycris1.github.io/preludio/
 
+**Cuadrar partituras:** si tienes el MIDI o la partitura (MusicXML o .mxl) de la canción, la app la lee, detecta si está en otro tono, la cuadra pulso a pulso con la grabación, la compara con lo detectado y guarda una copia alineada que puedes tocar o descargar como MIDI con el tempo de la grabación.
+
 ## Créditos
 
 - Separación de instrumentos: modelo HTDemucs de Meta (licencia MIT), exportado para el navegador por [demucs-web](https://github.com/timcsy/demucs-web) (MIT). El modelo se descarga de Hugging Face la primera vez.
