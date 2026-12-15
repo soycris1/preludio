@@ -479,7 +479,7 @@ function tempoName(b){return b<60?'Largo':b<72?'Adagio':b<96?'Andante':b<116?'Mo
 function syncCtl(){$('#pPlay').innerHTML=PL.playing?IC.pause:IC.play;$('#pPlay').setAttribute('aria-label',PL.playing?'Pausar':'Reproducir');
   $$('#pSpd button').forEach(b=>b.classList.toggle('on',Math.abs(+b.dataset.s-PL.speed)<.01));
   $$('#pHands button').forEach(b=>{b.classList.toggle('on',b.dataset.h===PL.hands);b.disabled=(b.dataset.h==='R'&&!PL.song.hasR)||(b.dataset.h==='L'&&!PL.song.hasL)});
-  $('#pWait').classList.toggle('on',PL.wait);$$('#pDuck button').forEach(b=>b.classList.toggle('on',+b.dataset.g===(PL.duck??1)));$('#pVol').value=Math.round((PL.vol??1)*100);$('#pMetro').classList.toggle('on',PL.metro);$('#pListen').classList.toggle('on',PL.listen);
+  $('#pWait').classList.toggle('on',PL.wait);$$('#pDuck button').forEach(b=>b.classList.toggle('on',+b.dataset.g===(PL.duck??1)));$('#pVol').value=Math.round((PL.vol??1)*100);$('#pMetro').classList.toggle('on',PL.metro);$('#pListen').classList.toggle('on',PL.listen);$('#pListen').previousElementSibling.innerHTML=PL.song.audioMode?'Escuchar las notas encima<small>Suenan junto con la grabación para verificar que cuadran</small>':'Escuchar la pieza<small>Se toca sola para que la conozcas</small>';
   $('#pSub').textContent=(PL.step?PL.step.lbl:PL.song.lab?PL.song.comp:'Práctica libre')+' · '+tempoName(PL.song.bpm*PL.speed);
   $('#loopTxt').textContent=PL.loopA!=null?(PL.loopB!=null?'Repitiendo la parte marcada':'Inicio marcado; ahora marca el fin'):'Marca inicio y fin mientras suena';
   const z=$('#pZone');if(PL.loopA!=null){const e=PL.song.end;z.style.left=(PL.loopA/e*100)+'%';z.style.width=(((PL.loopB??e)-PL.loopA)/e*100)+'%';z.style.display='block'}else z.style.display='none'}
@@ -521,7 +521,7 @@ function frame(now){requestAnimationFrame(frame);if(!PL.open)return;const s=PL.s
     const lead=(OL+.03)*PL.speed,perfOf=x=>PL.aP+(x-PL.aS)/PL.speed*1000;
     if(!PL.frozen)while(PL.bi<s.beats.length&&s.beats[PL.bi]<=PL.t+.12*PL.speed+lead){const b=s.beats[PL.bi];if(PL.metro||b<0)click(ctxAt(perfOf(b)),s.barSet.has(b));PL.bi++}
     let lim=PL.frozen?PL.t:PL.t+lead;if(PL.wait&&!PL.listen){const g=PL.groups[PL.gi];if(g)lim=Math.min(lim,g.t)}
-    while(PL.ap<s.notes.length&&s.notes[PL.ap].t<=lim){const n=s.notes[PL.ap];if(!n.played&&!isReq(n)){n.played=true;const d=n.d/PL.speed,st0=PL.frozen?now:Math.max(now,perfOf(n.t));if(!PL.el)voice(n.m,PL.listen?n.v:Math.round(n.v*.6),d,PL.frozen?null:ctxAt(st0));if(PL.listen)PL.auto.set(n.m,{from:st0,until:st0+d*1000,h:n.h});n.fl=PL.listen?st0:0}PL.ap++}
+    while(PL.ap<s.notes.length&&s.notes[PL.ap].t<=lim){const n=s.notes[PL.ap];if(!n.played&&!isReq(n)){n.played=true;const d=n.d/PL.speed,st0=PL.frozen?now:Math.max(now,perfOf(n.t));if(!PL.el||PL.listen)voice(n.m,PL.listen?n.v:Math.round(n.v*.6),d,PL.frozen?null:ctxAt(st0));if(PL.listen)PL.auto.set(n.m,{from:st0,until:st0+d*1000,h:n.h});n.fl=PL.listen?st0:0}PL.ap++}
     if(!PL.wait&&!PL.listen){const W=.2*PL.speed;while(PL.mi<PL.req.length&&PL.req[PL.mi].t<PL.t-W){const n=PL.req[PL.mi];if(!n.hit&&!n.miss){n.miss=true;miss(n)}PL.mi++}}
     if(PL.loopB!=null&&PL.t>=PL.loopB){seek(PL.loopA);PL.aP=now}else if(PL.loopB==null&&PL.t>s.end+(PL.el?2.5:.9))finish()}
   draw(now);if(!(frame.c%6))hud()}
@@ -951,9 +951,14 @@ function chordsFromNotes(notes,beats){const out=[];const T=[];for(let r=0;r<12;r
     if(!any){out.push(null);continue}let best=null,bv=-1;for(const t of T){const v=c[t.r]*1.1+c[(t.r+t.iv[1])%12]+c[(t.r+t.iv[2])%12]*.9+(lowPc===t.r?.25*(z-a):0)-c[(t.r+(t.q?4:3))%12]*.6;if(v>bv){bv=v;best=t}}out.push(best)}
   const segs=[];out.forEach((t,i)=>{if(!t)return;const nm=NAMES[t.r]+t.q,l=segs[segs.length-1];if(l&&l[2]===nm&&Math.abs(l[1]-beats[i])<1e-6)l[1]=beats[i+1];else segs.push([beats[i],beats[i+1],nm,t.r,t.q])});
   return segs.map(s=>[+s[0].toFixed(3),+s[1].toFixed(3),s[2],s[3],s[4]])}
+function alignedSim(aFrames,off,parts){const nF=aFrames.length,raw=Array.from({length:nF},()=>new Float32Array(12));for(const p of parts)for(const n of p.notes){const a=Math.max(0,Math.round((n.t-off)/CDT)),z=Math.min(nF-1,Math.round((n.t+n.d-off)/CDT));for(let f=a;f<=z;f++){const age=(f-a)*CDT;raw[f][((n.m%12)+12)%12]+=age<.6?1:.55}}
+  let s=0,c=0;for(let f=0;f<nF;f++){const b=normChroma(raw[f]),a=aFrames[f];if(!a||!b)continue;let d=0;for(let k=0;k<12;k++)d+=a[k]*b[k];s+=d;c++}return c?s/c:0}
+function onsetSim(env,parts){const {o,fps,off}=env;let s=0,c=0;const seen=new Set();for(const p of parts)for(const n of p.notes){const f=Math.round((n.t-off)*fps);if(f<1||f>=o.length-1||seen.has(f))continue;seen.add(f);s+=Math.max(o[f-1],o[f],o[f+1]);c++}return c?s/c:0}
+const shiftParts=(parts,d)=>parts.map(p=>({...p,notes:p.notes.map(n=>({...n,t:n.t+d}))}));
 function roleOf(name,notes){const n=(name||'').toLowerCase();if(/voz|voice|vocal|cant|melod|lead|soprano/.test(n))return 'vocals';if(/bajo|bass|contrabajo/.test(n))return 'bass';const av=notes.reduce((a,x)=>a+x.m,0)/notes.length;return av<48?'bass':'other'}
-function beatLock(sb,warp,AB){const W=sb.map(warp),iv=AB.length>1?(AB[AB.length-1]-AB[0])/(AB.length-1):.5,span=(W[W.length-1]-W[0])/iv,ratio=(sb.length-1)/Math.max(1,span);
-  let G=AB;if(ratio>1.5){G=[];for(let i=0;i<AB.length;i++){G.push(AB[i]);if(i+1<AB.length)G.push((AB[i]+AB[i+1])/2)}}const giv=ratio>1.5?iv/2:iv;
+function gridsFor(AB){const iv=AB.length>1?(AB[AB.length-1]-AB[0])/(AB.length-1):.5,half=[];for(let i=0;i<AB.length;i++){half.push(AB[i]);if(i+1<AB.length)half.push((AB[i]+AB[i+1])/2)}
+  return [{G:AB,giv:iv},{G:half,giv:iv/2},{G:AB.filter((_,i)=>i%2===0),giv:iv*2},{G:AB.filter((_,i)=>i%2===1),giv:iv*2}]}
+function beatLock(sb,warp,grid){const W=sb.map(warp),G=grid.G,giv=grid.giv;if(G.length<4)return null;
   const near=t=>{let lo=0,hi=G.length-1;while(lo<hi){const m=(lo+hi)>>1;if(G[m]<t)lo=m+1;else hi=m}if(lo>0&&Math.abs(G[lo-1]-t)<Math.abs(G[lo]-t))lo--;return lo};
   let k0=0;for(let k=0;k<sb.length;k++)if(W[k]>=G[0]-giv*.5){k0=k;break}
   const track=j0=>{const J=new Int32Array(sb.length).fill(-1);let j=j0,locked=1,tot=Math.abs(G[j0]-W[k0]);J[k0]=j;
@@ -963,7 +968,7 @@ function beatLock(sb,warp,AB){const W=sb.map(warp),iv=AB.length>1?(AB[AB.length-
   const n0=near(W[k0]);let bestT=null;for(let d=-3;d<=3;d++){const j0=n0+d;if(j0<0||j0>=G.length)continue;const r=track(j0);if(!bestT||r.tot<bestT.tot)bestT=r}
   const J=bestT.J,locked=bestT.locked;
   const A=new Float64Array(sb.length);const known=[];for(let k=0;k<sb.length;k++)if(J[k]>=0){A[k]=G[J[k]];known.push(k)}
-  if(known.length<2)return {f:warp,locked:0};
+  if(known.length<2)return null;
   for(let k=0;k<sb.length;k++){if(J[k]>=0)continue;let a=-1,b=-1;for(const q of known){if(q<k)a=q;else{b=q;break}}
     if(a<0){const r=(A[known[1]]-A[known[0]])/(sb[known[1]]-sb[known[0]]);A[k]=A[known[0]]-(sb[known[0]]-sb[k])*r}else if(b<0){const n=known.length,r=(A[known[n-1]]-A[known[n-2]])/(sb[known[n-1]]-sb[known[n-2]]);A[k]=A[known[n-1]]+(sb[k]-sb[known[n-1]])*r}else A[k]=A[a]+(A[b]-A[a])*(sb[k]-sb[a])/(sb[b]-sb[a])}
   for(let k=1;k<A.length;k++)if(A[k]<=A[k-1])A[k]=A[k-1]+1e-3;
@@ -972,14 +977,19 @@ async function alignScore(rec,sc,audioMono,onStep,forced){const fr=chromaFrames(
   const all=sc.parts.filter(p=>!p.drum).flatMap(p=>p.notes),dur=Math.max(...all.map(n=>n.e));
   onStep('key');await sleep0();const S0=poolChroma(scoreChroma(all,dur,CDT,0),POOL),rank=bestShift(A,S0),cands=forced!=null?[forced]:[...new Set([0,...rank.slice(0,3)])];
   let best=null;for(const sh of cands){const Ss=sh?poolChroma(scoreChroma(all,dur,CDT,sh),POOL):S0,r=await dtw(A,Ss),adj=r.cost-(sh===0?.015:0);if(!best||adj<best.adj)best={sh,S:Ss,path:r.path,cost:r.cost,adj}}
-  const shift=best.sh,S=best.S;onStep('align');await sleep0();const {path,cost}=best,warp0=warpFrom(path,S.length,dt,fr.off),beats=rec.beats,BL=sc.beats&&sc.beats.length>3&&beats.length>3?beatLock(sc.beats,warp0,beats):null,warp=BL?BL.f:warp0;
-  const parts=sc.parts.filter(p=>!p.drum&&p.notes.length).map(p=>{const role=roleOf(p.name,p.notes),hasH=p.notes.some(n=>n.h==='L');
-    const ns=p.notes.map(n=>{const t=snapGrid(warp(n.s),beats,.03),e=snapGrid(warp(n.e),beats,.03);return {m:n.m+shift,t,d:Math.max(.06,e-t),h:n.h||(hasH?'R':(role==='bass'?'L':'R'))}}).filter(n=>n.t>=0&&n.t<rec.dur+1).sort((a,b)=>a.t-b.t||a.m-b.m);
+  const shift=best.sh,S=best.S;onStep('align');await sleep0();const {path,cost}=best,warp0=warpFrom(path,S.length,dt,fr.off),beats=rec.beats;
+  const mk=(warp,tol)=>sc.parts.filter(p=>!p.drum&&p.notes.length).map(p=>{const role=roleOf(p.name,p.notes),hasH=p.notes.some(n=>n.h==='L');
+    const ns=p.notes.map(n=>{const t=snapGrid(warp(n.s),beats,tol),e=snapGrid(warp(n.e),beats,tol);return {m:n.m+shift,t,d:Math.max(.06,e-t),h:n.h||(hasH?'R':(role==='bass'?'L':'R'))}}).filter(n=>n.t>=0&&n.t<rec.dur+1).sort((a,b)=>a.t-b.t||a.m-b.m);
     if(!hasH&&role!=='bass'&&role!=='vocals'){const lows=ns.filter(n=>n.m<60).length;if(lows>ns.length*.2&&lows<ns.length*.8)ns.forEach(n=>n.h=n.m<60?'L':'R')}
     return {name:p.name,role,notes:ns}});
+  const opts=[{f:warp0,tol:0,how:'dtw'}];if(sc.beats&&sc.beats.length>3&&beats.length>3)for(const g of gridsFor(beats)){const bl=beatLock(sc.beats,warp0,g);if(bl)opts.push({f:bl.f,tol:.03,how:'beat',locked:bl.locked})}
+  const env=onsetEnv(audioMono,11025),score=ps=>alignedSim(aRaw,fr.off,ps)+.25*Math.min(2,onsetSim(env,ps));
+  let pick=null;for(const o of opts){await sleep0();const ps=mk(o.f,o.tol),sim=score(ps)+(o.how==='beat'?.02:0);if(!pick||sim>pick.sim)pick={...o,parts:ps,sim}}
+
+  const parts=pick.parts,warp=pick.f;
   const allN=parts.flatMap(p=>p.notes);let chords;if(sc.chords){chords=sc.chords.map(([s,e,r,q],k)=>{const t0=snapGrid(warp(s),beats,.05),t1=e!=null?snapGrid(warp(e),beats,.05):rec.dur;return [+t0.toFixed(3),+t1.toFixed(3),NAMES[(r+shift+12)%12]+q,(r+shift+12)%12,q]}).filter(c=>c[1]>c[0])}else chords=chordsFromNotes(allN,beats);
-  onStep('cmp');await sleep0();const report=compareScore(rec,parts,chords),sim=Math.round(clamp((1-cost-.3)/.55,0,1)*100),qs=[report.chords,report.bajo].filter(v=>v!=null);
-  return {parts,chords,shift,quality:qs.length?Math.round((qs.reduce((a,b)=>a+b,0)/qs.length)*.8+sim*.2):sim,locked:BL?Math.round(BL.locked*100):0,report}}
+  onStep('cmp');await sleep0();const report=compareScore(rec,parts,chords),qs=[report.chords,report.bajo].filter(v=>v!=null),fit=qs.length?Math.round(qs.reduce((x,y)=>x+y,0)/qs.length):Math.round(clamp((1-cost-.3)/.55,0,1)*100);report.how=pick.how;
+  return {parts,chords,shift,quality:fit,report}}
 function compareScore(rec,parts,chords){const D=rec.down,barOf=t=>{let b=1;for(let i=0;i<D.length;i++){if(D[i]<=t+1e-3)b=i+1;else break}return b},nBars=Math.max(1,D.length);
   const secA=new Float32Array(Math.ceil(nBars/4)+1),secN=new Float32Array(secA.length),diffs=[],res={};
   const active=(ns,t)=>ns.filter(n=>n.t<=t+.05&&n.t+n.d>t+.02);
@@ -1083,7 +1093,7 @@ function labResult(){LAB.view='res';labStopPrev();const r=LAB.rec,st=!!LAB.stems
   scoreBind(r)}
 function stemOf(r,k){if(STEM_OF[k])return STEM_OF[k];if(k==='pc')return 'other';const p=r.score&&r.score.parts[+k.slice(1)];return p?p.role:'other'}
 function scoreBoxHtml(r){const s=r.score;if(!s)return `<h3>Partitura</h3><p class="empty" style="margin-bottom:12px">¿Tienes el MIDI o la partitura de esta canción? Súbela y la cuadro con la grabación, la comparo con lo que detecté y guardo una copia alineada para tocarla.</p><label class="btn" for="scFile">Subir MIDI o MusicXML</label><input type="file" id="scFile" accept=".mid,.midi,.musicxml,.xml,.mxl" hidden><div id="scRun"></div>`;
-  const q=s.quality,rp=s.report,col=q>=75?'var(--blu)':q>=50?'#c99a00':'var(--red)',verdict=q>=75?'Coincide muy bien con la grabación':q>=50?'Coincide en general con la grabación':'Coincide poco: puede ser otra versión o un arreglo distinto';
+  const q=s.quality,rp=s.report,col=q>=75?'var(--blu)':q>=50?'#c99a00':'var(--red)',verdict=q>=75?'Coincide muy bien con lo que detecté':q>=50?'Coincide en general con lo que detecté':'Coincide poco con lo que detecté: puede ser otra versión, un arreglo distinto o que mi detección falló';
   const row=(t,v)=>v==null?'':`<div class="cmp"><span>${t}</span><div class="hb"><i style="width:${v}%;background:${v>=75?'var(--blu)':v>=50?'var(--yel)':'var(--red)'}"></i></div><b>${v}%</b></div>`;
   const tn=['Do','Do#','Re','Mib','Mi','Fa','Fa#','Sol','Lab','La','Sib','Si'],shTxt=s.shift?`La partitura estaba ${Math.abs(s.shift)} ${Math.abs(s.shift)===1?'semitono':'semitonos'} más ${s.shift>0?'abajo':'arriba'}: la transporté al tono de la grabación.`:'Está en el mismo tono que la grabación.';
   const dl=rp.diffs.map(d=>d.t==='ch'?`<li><b>Compás ${d.bar}${d.bar2>d.bar?'–'+d.bar2:''}</b> la partitura dice ${esc(d.sc)}, detecté ${esc(d.de)}</li>`:`<li><b>Compás ${d.bar}</b> la melodía de la partitura va en ${esc(nm(d.sc,true))}, detecté ${esc(nm(d.de,true))}${d.n>1?` (${d.n} notas distintas)`:''}</li>`);
